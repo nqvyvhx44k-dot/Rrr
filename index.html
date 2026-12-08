@@ -6,6 +6,8 @@
   <title>肌肉學跑台模擬測驗系統</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet" />
@@ -94,29 +96,30 @@
       <div class="bg-white rounded-2xl border border-slate-200 shadow-xs p-5 sm:p-7">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pb-5 border-b border-slate-100">
           <div>
-            <h2 class="text-xl font-bold text-slate-900">1. 上傳肌肉講義 PDF</h2>
+            <h2 class="text-xl font-bold text-slate-900">1. 上傳肌肉講義檔案（PDF / Word / Excel）</h2>
             <p class="text-sm text-slate-500 mt-1">
-              可一次多選上傳。系統依檔名自動分類至「雅凌」或「詩辰」，合併跨頁表格並排除「不考」肌肉。
+              支援 .pdf、.docx、.xlsx、.xls、.csv 多選上傳。系統依檔名自動分類至「雅凌」或「詩辰」，合併跨頁／合併儲存格並排除「不考」肌肉。
             </p>
           </div>
 
           <div class="flex flex-wrap items-center gap-2.5">
-            <label
-              for="pdfFileInput"
+            <button
+              id="selectFilesBtn"
+              type="button"
+              onclick="triggerFilePicker()"
               class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold shadow-xs transition cursor-pointer"
             >
               <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
               </svg>
-              選擇 PDF 檔案
-            </label>
+              選擇講義檔案
+            </button>
             <input
               id="pdfFileInput"
               type="file"
-              accept=".pdf,application/pdf"
+              accept=".pdf,.docx,.xlsx,.xls,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
               multiple
               class="hidden"
-              onchange="handleFilesSelected(event)"
             />
 
             <button
@@ -131,23 +134,27 @@
           </div>
         </div>
 
-        <!-- Drag & Drop Zone -->
+        <!-- Drag & Drop Zone (Also Clickable) -->
         <div
           id="dropZone"
-          class="mt-5 border-2 border-dashed border-slate-200 hover:border-teal-500 rounded-2xl p-6 text-center transition bg-slate-50/60"
+          onclick="triggerFilePicker()"
+          role="button"
+          tabindex="0"
+          onkeydown="if(event.key==='Enter'||event.key===' ')triggerFilePicker()"
+          class="mt-5 border-2 border-dashed border-slate-200 hover:border-teal-500 rounded-2xl p-6 text-center transition bg-slate-50/60 cursor-pointer"
         >
           <p class="text-sm font-medium text-slate-700">
-            將 PDF 檔案拖曳至此處，或點擊上方「選擇 PDF 檔案」
+            點擊此處或將 PDF / Word / Excel 檔案拖曳至此處上傳
           </p>
           <p class="text-xs text-slate-400 mt-1">
-            檔名含「雅凌」自動分入左列；含「詩辰」自動分入右列；未標示老師名稱亦可手動指定。
+            支援 .pdf、.docx、.xlsx、.xls、.csv；檔名含「雅凌」自動分入左列；含「詩辰」自動分入右列。
           </p>
         </div>
 
         <!-- Progress Bar -->
         <div id="parseProgressBox" class="hidden mt-5 bg-slate-50 border border-slate-200 rounded-xl p-4">
           <div class="flex items-center justify-between text-xs font-medium text-slate-700 mb-2">
-            <span id="parseStatusText">正在解析 PDF 表格與圖片...</span>
+            <span id="parseStatusText">正在解析檔案表格與圖片...</span>
             <span id="parsePercentText">0%</span>
           </div>
           <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
@@ -437,37 +444,53 @@
     }
 
     // ==================== FILE UPLOAD & DRAG/DROP ====================
+    const pdfFileInput = document.getElementById('pdfFileInput');
     const dropZone = document.getElementById('dropZone');
+
+    function triggerFilePicker() {
+      if (pdfFileInput) {
+        pdfFileInput.value = '';
+        pdfFileInput.click();
+      }
+    }
+
+    pdfFileInput.addEventListener('change', (event) => {
+      const files = Array.from(event.target.files || []);
+      event.target.value = '';
+      if (files.length > 0) {
+        processUploadedFiles(files);
+      }
+    });
+
     ['dragenter', 'dragover'].forEach((evt) => {
       dropZone.addEventListener(evt, (e) => {
         e.preventDefault();
         dropZone.classList.add('border-teal-600', 'bg-teal-50/40');
       });
     });
+
     ['dragleave', 'drop'].forEach((evt) => {
       dropZone.addEventListener(evt, (e) => {
         e.preventDefault();
         dropZone.classList.remove('border-teal-600', 'bg-teal-50/40');
       });
     });
+
+    const SUPPORTED_EXTS = ['.pdf', '.docx', '.xlsx', '.xls', '.csv'];
+
+    function isSupportedLectureFile(file) {
+      const lower = (file?.name || '').toLowerCase();
+      return SUPPORTED_EXTS.some((ext) => lower.endsWith(ext));
+    }
+
     dropZone.addEventListener('drop', (e) => {
-      const files = Array.from(e.dataTransfer?.files || []).filter(
-        (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
-      );
+      const files = Array.from(e.dataTransfer?.files || []).filter(isSupportedLectureFile);
       if (files.length === 0) {
-        showToast('請拖曳 PDF 格式檔案', 'warn');
+        showToast('請拖曳 PDF、Word (.docx) 或 Excel (.xlsx/.xls/.csv) 檔案', 'warn');
         return;
       }
-      processUploadedPdfFiles(files);
+      processUploadedFiles(files);
     });
-
-    function handleFilesSelected(event) {
-      const files = Array.from(event.target.files || []);
-      event.target.value = '';
-      if (files.length > 0) {
-        processUploadedPdfFiles(files);
-      }
-    }
 
     function detectTeacherByFilename(fileName) {
       if (fileName.includes('雅凌')) return 'yaling';
@@ -475,7 +498,13 @@
       return 'unassigned';
     }
 
-    async function processUploadedPdfFiles(files) {
+    async function processUploadedFiles(files) {
+      const supportedFiles = files.filter(isSupportedLectureFile);
+      if (supportedFiles.length === 0) {
+        showToast('不支援的檔案格式，請上傳 PDF、Word (.docx) 或 Excel (.xlsx/.xls/.csv)', 'warn');
+        return;
+      }
+
       const progressBox = document.getElementById('parseProgressBox');
       const progressBar = document.getElementById('parseProgressBar');
       const statusText = document.getElementById('parseStatusText');
@@ -484,27 +513,44 @@
       progressBox.classList.remove('hidden');
       let completedCount = 0;
 
-      for (const file of files) {
-        const pct = Math.round((completedCount / files.length) * 100);
+      for (const file of supportedFiles) {
+        const pct = Math.round((completedCount / supportedFiles.length) * 100);
         progressBar.style.width = `${pct}%`;
         percentText.textContent = `${pct}%`;
         statusText.textContent = `正在解析「${file.name}」...`;
 
         try {
-          const parsedDoc = await parseSinglePdfFile(file, (subStatus) => {
-            statusText.textContent = `「${file.name}」：${subStatus}`;
-          });
+          const lowerName = file.name.toLowerCase();
+          let parsedDoc;
+
+          if (lowerName.endsWith('.docx')) {
+            parsedDoc = await parseSingleDocxFile(file, (subStatus) => {
+              statusText.textContent = `「${file.name}」：${subStatus}`;
+            });
+          } else if (
+            lowerName.endsWith('.xlsx') ||
+            lowerName.endsWith('.xls') ||
+            lowerName.endsWith('.csv')
+          ) {
+            parsedDoc = await parseSingleSpreadsheetFile(file, (subStatus) => {
+              statusText.textContent = `「${file.name}」：${subStatus}`;
+            });
+          } else {
+            parsedDoc = await parseSinglePdfFile(file, (subStatus) => {
+              statusText.textContent = `「${file.name}」：${subStatus}`;
+            });
+          }
 
           state.uploadedFiles = state.uploadedFiles.filter((f) => f.fileName !== file.name);
           state.uploadedFiles.push(parsedDoc);
           showToast(`已載入「${file.name}」（共 ${parsedDoc.muscles.length} 條肌肉）`, 'success');
         } catch (err) {
-          console.error('PDF parse error:', err);
-          showToast(`解析「${file.name}」時發生錯誤`, 'error');
+          console.error('File parse error:', err);
+          showToast(`解析「${file.name}」時發生錯誤：${err?.message || '請確認檔案格式正確且未加密'}`, 'error');
         }
 
         completedCount++;
-        const donePct = Math.round((completedCount / files.length) * 100);
+        const donePct = Math.round((completedCount / supportedFiles.length) * 100);
         progressBar.style.width = `${donePct}%`;
         percentText.textContent = `${donePct}%`;
       }
@@ -525,6 +571,535 @@
       showToast('已清除所有已上傳檔案', 'info');
     }
 
+    // ==================== WORD (.DOCX) PARSER ====================
+    async function parseSingleDocxFile(file, onProgress) {
+      if (!window.JSZip) {
+        throw new Error('JSZip 元件尚未載入完成，請重新整理頁面後再試');
+      }
+
+      onProgress?.('解壓縮 Word 結構與圖片...');
+      const arrayBuffer = await file.arrayBuffer();
+      const zip = await JSZip.loadAsync(arrayBuffer);
+
+      const docXmlFile = zip.file('word/document.xml');
+      if (!docXmlFile) {
+        throw new Error('找不到 word/document.xml，請確認為標準 .docx 檔案');
+      }
+
+      // Build rId -> base64 image data URL map from word/_rels/document.xml.rels
+      const relImageMap = {};
+      const relsFile = zip.file('word/_rels/document.xml.rels');
+      if (relsFile) {
+        const relsXmlText = await relsFile.async('string');
+        const relsDoc = new DOMParser().parseFromString(relsXmlText, 'application/xml');
+        const relNodes = Array.from(relsDoc.getElementsByTagName('*')).filter(
+          (el) => el.localName === 'Relationship'
+        );
+
+        for (const rel of relNodes) {
+          const rId = rel.getAttribute('Id');
+          const target = rel.getAttribute('Target') || '';
+          const type = rel.getAttribute('Type') || '';
+          if (!rId || (!type.includes('/image') && !/\.(png|jpe?g|gif|webp|bmp)$/i.test(target))) {
+            continue;
+          }
+
+          const normalizedPath = target.startsWith('/')
+            ? target.replace(/^\/+/, '')
+            : target.startsWith('word/')
+            ? target
+            : `word/${target.replace(/^\.?\//, '')}`;
+
+          const mediaEntry = zip.file(normalizedPath);
+          if (mediaEntry) {
+            try {
+              const base64 = await mediaEntry.async('base64');
+              const ext = normalizedPath.split('.').pop().toLowerCase();
+              const mimeMap = {
+                png: 'image/png',
+                jpg: 'image/jpeg',
+                jpeg: 'image/jpeg',
+                gif: 'image/gif',
+                webp: 'image/webp',
+                bmp: 'image/bmp'
+              };
+              const mime = mimeMap[ext] || 'image/png';
+              relImageMap[rId] = `data:${mime};base64,${base64}`;
+            } catch (_) {}
+          }
+        }
+      }
+
+      onProgress?.('解析 Word 表格與儲存格...');
+      const docXmlText = await docXmlFile.async('string');
+      const xmlDoc = new DOMParser().parseFromString(docXmlText, 'application/xml');
+
+      const getChildrenByLocalName = (node, name) =>
+        Array.from(node.childNodes || []).filter((n) => n.nodeType === 1 && n.localName === name);
+
+      const getDescendantsByLocalName = (node, name) =>
+        Array.from(node.getElementsByTagName('*')).filter((n) => n.localName === name);
+
+      const extractCellTextAndImages = (tcNode) => {
+        const paragraphs = getChildrenByLocalName(tcNode, 'p');
+        const paraLines = [];
+        const cellImages = [];
+        const seenRIds = new Set();
+
+        for (const pNode of paragraphs) {
+          const runsAndBreaks = Array.from(pNode.getElementsByTagName('*'));
+          let lineBuf = '';
+          for (const el of runsAndBreaks) {
+            if (el.localName === 't') {
+              lineBuf += el.textContent || '';
+            } else if (el.localName === 'br' || el.localName === 'cr') {
+              lineBuf += '\n';
+            } else if (el.localName === 'tab') {
+              lineBuf += ' ';
+            } else if (el.localName === 'blip') {
+              const rId =
+                el.getAttribute('r:embed') ||
+                el.getAttributeNS(
+                  'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+                  'embed'
+                );
+              if (rId && relImageMap[rId] && !seenRIds.has(rId)) {
+                seenRIds.add(rId);
+                cellImages.push({
+                  src: relImageMap[rId],
+                  x: cellImages.length * 100,
+                  y: 0,
+                  width: 120,
+                  height: 120
+                });
+              }
+            }
+          }
+          const cleanedLine = lineBuf.replace(/\r/g, '').trim();
+          if (cleanedLine) {
+            paraLines.push(cleanedLine);
+          }
+        }
+
+        // Also catch any nested table/drawing blips inside the cell
+        for (const blip of getDescendantsByLocalName(tcNode, 'blip')) {
+          const rId =
+            blip.getAttribute('r:embed') ||
+            blip.getAttributeNS(
+              'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+              'embed'
+            );
+          if (rId && relImageMap[rId] && !seenRIds.has(rId)) {
+            seenRIds.add(rId);
+            cellImages.push({
+              src: relImageMap[rId],
+              x: cellImages.length * 100,
+              y: 0,
+              width: 120,
+              height: 120
+            });
+          }
+        }
+
+        return {
+          text: paraLines.join('\n').trim(),
+          images: cellImages
+        };
+      };
+
+      const tables = getDescendantsByLocalName(xmlDoc, 'tbl');
+      const allMuscles = [];
+
+      for (const tbl of tables) {
+        const trNodes = getChildrenByLocalName(tbl, 'tr');
+        if (trNodes.length === 0) continue;
+
+        // Expand gridSpan and track vertical merges (<w:vMerge>) across rows
+        const expandedRows = [];
+        const activeVerticalMerges = []; // per column index -> target cell object in expandedRows
+
+        for (const tr of trNodes) {
+          const tcNodes = getChildrenByLocalName(tr, 'tc');
+          const rowCells = [];
+          let colCursor = 0;
+
+          for (const tc of tcNodes) {
+            const tcPr = getChildrenByLocalName(tc, 'tcPr')[0];
+            let gridSpan = 1;
+            let vMergeType = null; // 'restart' | 'continue' | null
+
+            if (tcPr) {
+              const gridSpanEl = getChildrenByLocalName(tcPr, 'gridSpan')[0];
+              if (gridSpanEl) {
+                const val = parseInt(
+                  gridSpanEl.getAttribute('w:val') || gridSpanEl.getAttribute('val') || '1',
+                  10
+                );
+                if (!Number.isNaN(val) && val > 1) gridSpan = val;
+              }
+
+              const vMergeEl = getChildrenByLocalName(tcPr, 'vMerge')[0];
+              if (vMergeEl) {
+                const vVal =
+                  vMergeEl.getAttribute('w:val') || vMergeEl.getAttribute('val') || 'continue';
+                vMergeType = vVal === 'restart' ? 'restart' : 'continue';
+              }
+            }
+
+            const extracted = extractCellTextAndImages(tc);
+
+            if (vMergeType === 'continue' && activeVerticalMerges[colCursor]) {
+              const masterCell = activeVerticalMerges[colCursor];
+              if (extracted.text) {
+                masterCell.text = masterCell.text
+                  ? `${masterCell.text}\n${extracted.text}`
+                  : extracted.text;
+              }
+              if (extracted.images.length > 0) {
+                masterCell.images.push(...extracted.images);
+              }
+              for (let s = 0; s < gridSpan; s++) {
+                rowCells[colCursor + s] = {
+                  text: '',
+                  images: [],
+                  isMergedContinuation: true
+                };
+              }
+            } else {
+              const cellObj = {
+                text: extracted.text,
+                images: [...extracted.images],
+                isMergedContinuation: false
+              };
+              for (let s = 0; s < gridSpan; s++) {
+                rowCells[colCursor + s] =
+                  s === 0 ? cellObj : { text: '', images: [], isMergedContinuation: true };
+                if (vMergeType === 'restart') {
+                  activeVerticalMerges[colCursor + s] = cellObj;
+                } else {
+                  activeVerticalMerges[colCursor + s] = null;
+                }
+              }
+            }
+
+            colCursor += gridSpan;
+          }
+
+          expandedRows.push(rowCells);
+        }
+
+        const tableMuscles = parseStructuredTableRows(expandedRows, file.name, allMuscles.length);
+        allMuscles.push(...tableMuscles);
+      }
+
+      const teacher = detectTeacherByFilename(file.name);
+      return {
+        id: `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        fileName: file.name,
+        teacher,
+        checked: false,
+        muscles: allMuscles
+      };
+    }
+
+    // ==================== EXCEL / SPREADSHEET (.XLSX / .XLS / .CSV) PARSER ====================
+    async function parseSingleSpreadsheetFile(file, onProgress) {
+      if (!window.XLSX) {
+        throw new Error('SheetJS 元件尚未載入完成，請重新整理頁面後再試');
+      }
+
+      onProgress?.('讀取試算表工作表與儲存格...');
+      const arrayBuffer = await file.arrayBuffer();
+      const workbook = XLSX.read(arrayBuffer, { type: 'array' });
+
+      const allMuscles = [];
+
+      for (const sheetName of workbook.SheetNames) {
+        const ws = workbook.Sheets[sheetName];
+        if (!ws || !ws['!ref']) continue;
+
+        const range = XLSX.utils.decode_range(ws['!ref']);
+        const merges = ws['!merges'] || [];
+
+        // Map any merged cell coordinate (r, c) -> top-left master coordinate { r: s.r, c: s.c }
+        const mergeMasterMap = new Map();
+        for (const m of merges) {
+          for (let r = m.s.r; r <= m.e.r; r++) {
+            for (let c = m.s.c; c <= m.e.c; c++) {
+              if (r !== m.s.r || c !== m.s.c) {
+                mergeMasterMap.set(`${r},${c}`, { r: m.s.r, c: m.s.c });
+              }
+            }
+          }
+        }
+
+        const tableRows = [];
+        for (let r = range.s.r; r <= range.e.r; r++) {
+          const rowCells = [];
+          for (let c = range.s.c; c <= range.e.c; c++) {
+            const key = `${r},${c}`;
+            if (mergeMasterMap.has(key)) {
+              rowCells.push({
+                text: '',
+                images: [],
+                isMergedContinuation: true
+              });
+              continue;
+            }
+            const cellAddr = XLSX.utils.encode_cell({ r, c });
+            const cell = ws[cellAddr];
+            const rawVal = cell ? (cell.w ?? cell.v ?? '') : '';
+            rowCells.push({
+              text: String(rawVal).replace(/\r\n/g, '\n').trim(),
+              images: [],
+              isMergedContinuation: false
+            });
+          }
+          tableRows.push(rowCells);
+        }
+
+        const sheetMuscles = parseStructuredTableRows(tableRows, file.name, allMuscles.length);
+        allMuscles.push(...sheetMuscles);
+      }
+
+      const teacher = detectTeacherByFilename(file.name);
+      return {
+        id: `file_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        fileName: file.name,
+        teacher,
+        checked: false,
+        muscles: allMuscles
+      };
+    }
+
+    // ==================== SHARED TABLE ROW PARSER (WORD & EXCEL) ====================
+    function parseStructuredTableRows(rows, fileName, startIndex) {
+      if (!rows || rows.length === 0) return [];
+
+      // Default 6-column mapping: [0: Muscle, 1: Origin, 2: Insertion, 3: Innervation, 4: Action, 5: Palpation]
+      let colMap = {
+        muscle: 0,
+        origin: 1,
+        insertion: 2,
+        innervation: 3,
+        action: 4,
+        palpation: 5
+      };
+
+      let startRowIdx = 0;
+
+      // Detect header row anywhere in the first 8 rows
+      for (let r = 0; r < Math.min(rows.length, 8); r++) {
+        const texts = rows[r].map((c) => (c?.text || '').trim());
+        const combined = texts.join(' ').toLowerCase();
+        if (isTableHeaderLine(combined) || texts.some((t) => /^肌肉$|^muscle$/i.test(t))) {
+          startRowIdx = r + 1;
+          const detected = {
+            muscle: -1,
+            origin: -1,
+            insertion: -1,
+            innervation: -1,
+            action: -1,
+            palpation: -1
+          };
+
+          texts.forEach((txt, idx) => {
+            const low = txt.toLowerCase();
+            if (/^肌肉|muscle/i.test(txt)) detected.muscle = idx;
+            else if (/origin|起點/i.test(low)) detected.origin = idx;
+            else if (/insertion|止點/i.test(low)) detected.insertion = idx;
+            else if (/神經|innervation|nerve/i.test(low)) detected.innervation = idx;
+            else if (/action|動作/i.test(low)) detected.action = idx;
+            else if (/palpation|觸診/i.test(low)) detected.palpation = idx;
+          });
+
+          if (detected.muscle === -1) detected.muscle = 0;
+          if (detected.origin !== -1) colMap.origin = detected.origin;
+          if (detected.insertion !== -1) colMap.insertion = detected.insertion;
+          if (detected.innervation !== -1) colMap.innervation = detected.innervation;
+          if (detected.action !== -1) colMap.action = detected.action;
+          if (detected.palpation !== -1) colMap.palpation = detected.palpation;
+          colMap.muscle = detected.muscle;
+          break;
+        }
+      }
+
+      const results = [];
+
+      for (let r = startRowIdx; r < rows.length; r++) {
+        const row = rows[r];
+        if (!row || row.length === 0) continue;
+
+        const rowWholeText = row.map((c) => c?.text || '').join(' ');
+        if (!rowWholeText.trim()) continue;
+
+        // Skip secondary header rows or "不考" rows
+        if (isTableHeaderLine(rowWholeText) || rowWholeText.includes('不考')) {
+          continue;
+        }
+
+        const muscleCell = row[colMap.muscle] || { text: '', images: [] };
+        const originCell = row[colMap.origin] || { text: '', images: [] };
+        const insertionCell = row[colMap.insertion] || { text: '', images: [] };
+        const innervationCell = row[colMap.innervation] || { text: '', images: [] };
+        const actionCell = row[colMap.action] || { text: '', images: [] };
+        const palpationCell = row[colMap.palpation] || { text: '', images: [] };
+
+        const rawMuscleText = (muscleCell.text || '').trim();
+        const hasBodyText = Boolean(
+          originCell.text ||
+            insertionCell.text ||
+            innervationCell.text ||
+            actionCell.text ||
+            palpationCell.text
+        );
+
+        // If first column is empty (e.g., an unmerged continuation row in Word/Excel), append to previous muscle
+        if (!rawMuscleText && hasBodyText && results.length > 0) {
+          const prev = results[results.length - 1];
+          if (originCell.text) prev.origin = joinTextSmoothly(prev.origin, originCell.text);
+          if (insertionCell.text) prev.insertion = joinTextSmoothly(prev.insertion, insertionCell.text);
+          if (innervationCell.text) prev.innervation = joinTextSmoothly(prev.innervation, innervationCell.text);
+          if (actionCell.text) prev.action = joinTextSmoothly(prev.action, actionCell.text);
+          if (palpationCell.text) prev.palpation = joinTextSmoothly(prev.palpation, palpationCell.text);
+          for (const c of row) {
+            if (c?.images?.length) prev.images.push(...c.images);
+          }
+          continue;
+        }
+
+        if (!rawMuscleText) continue;
+
+        // Collect all images across the entire horizontal row
+        const rowImages = [];
+        for (const c of row) {
+          if (c?.images?.length) {
+            rowImages.push(...c.images);
+          }
+        }
+
+        // Check if a single cell stacks multiple distinct muscles vertically (like hand intrinsic muscles)
+        const stackedMuscleBlocks = splitStackedMusclesInCell(rawMuscleText);
+
+        if (stackedMuscleBlocks.length <= 1) {
+          const cleanRaw = dehyphenateBrokenEnglishWords(rawMuscleText);
+          const { zhName, enName } = parseBidirectionalMuscleName(cleanRaw);
+          const cleanEn = sanitizeEnglishMuscleName(enName);
+          if (!cleanEn && !zhName) continue;
+
+          results.push({
+            id: `${fileName}__${startIndex + results.length}__${cleanEn || zhName}`,
+            sourceFile: fileName,
+            rawNameCell: cleanRaw,
+            zhName: zhName || cleanRaw,
+            enName: cleanEn,
+            origin: dehyphenateBrokenEnglishWords(originCell.text || ''),
+            insertion: dehyphenateBrokenEnglishWords(insertionCell.text || ''),
+            innervation: dehyphenateBrokenEnglishWords(innervationCell.text || ''),
+            action: dehyphenateBrokenEnglishWords(actionCell.text || ''),
+            palpation: dehyphenateBrokenEnglishWords(palpationCell.text || ''),
+            images: rowImages,
+            pageRefs: [r + 1],
+            isNotTested: false
+          });
+        } else {
+          // Split multi-muscle stacked cell into separate muscle entries while preserving verbatim fields
+          const originBlocks = splitFieldByBlockCount(originCell.text, stackedMuscleBlocks.length);
+          const insertionBlocks = splitFieldByBlockCount(insertionCell.text, stackedMuscleBlocks.length);
+          const innervationBlocks = splitFieldByBlockCount(innervationCell.text, stackedMuscleBlocks.length);
+          const actionBlocks = splitFieldByBlockCount(actionCell.text, stackedMuscleBlocks.length);
+          const palpationBlocks = splitFieldByBlockCount(palpationCell.text, stackedMuscleBlocks.length);
+
+          stackedMuscleBlocks.forEach((mBlockText, idx) => {
+            const cleanRaw = dehyphenateBrokenEnglishWords(mBlockText);
+            const { zhName, enName } = parseBidirectionalMuscleName(cleanRaw);
+            const cleanEn = sanitizeEnglishMuscleName(enName);
+            if (!cleanEn && !zhName) return;
+
+            results.push({
+              id: `${fileName}__${startIndex + results.length}__${cleanEn || zhName}`,
+              sourceFile: fileName,
+              rawNameCell: cleanRaw,
+              zhName: zhName || cleanRaw,
+              enName: cleanEn,
+              origin: dehyphenateBrokenEnglishWords(originBlocks[idx] || originCell.text || ''),
+              insertion: dehyphenateBrokenEnglishWords(insertionBlocks[idx] || insertionCell.text || ''),
+              innervation: dehyphenateBrokenEnglishWords(innervationBlocks[idx] || innervationCell.text || ''),
+              action: dehyphenateBrokenEnglishWords(actionBlocks[idx] || actionCell.text || ''),
+              palpation: dehyphenateBrokenEnglishWords(palpationBlocks[idx] || palpationCell.text || ''),
+              images: rowImages,
+              pageRefs: [r + 1],
+              isNotTested: false
+            });
+          });
+        }
+      }
+
+      return results;
+    }
+
+    function splitStackedMusclesInCell(rawText) {
+      const lines = (rawText || '')
+        .split('\n')
+        .map((l) => l.trim())
+        .filter((l) => l && !isDiagramCaption(l));
+
+      if (lines.length <= 1) return [rawText.trim()];
+
+      const groups = [];
+      for (const line of lines) {
+        const hasEn = /[A-Z][a-z]{2,}/.test(line);
+        const hasZh = /(肌|闊筋膜張肌|髂腰肌|梨狀肌|縫匠肌|股薄肌|恥骨肌|閉孔外肌|閉孔內肌|股方肌)/.test(line);
+
+        if (groups.length === 0) {
+          groups.push([line]);
+          continue;
+        }
+
+        const currentGroup = groups[groups.length - 1];
+        const groupJoined = currentGroup.join(' ');
+        const groupHasEn = /[A-Z][a-z]{2,}/.test(groupJoined);
+        const groupHasZh = /[\u4e00-\u9fff]/.test(groupJoined);
+
+        // Pair English line + Chinese line (or Chinese line + English line) into one muscle
+        if ((groupHasEn && !groupHasZh && hasZh && !hasEn) || (groupHasZh && !groupHasEn && hasEn && !hasZh)) {
+          currentGroup.push(line);
+        } else if (!hasZh && /^[a-z]/.test(line)) {
+          // Wrapped lowercase English tail
+          currentGroup.push(line);
+        } else if (!hasEn && line.length <= 3) {
+          // Wrapped short Chinese tail
+          currentGroup.push(line);
+        } else if (groupHasEn && groupHasZh && (hasEn || hasZh)) {
+          // Current group already has both English + Chinese, so a new English/Chinese line starts a new muscle
+          groups.push([line]);
+        } else {
+          currentGroup.push(line);
+        }
+      }
+
+      return groups.map((g) => g.reduce((a, b) => joinTextSmoothly(a, b), ''));
+    }
+
+    function splitFieldByBlockCount(fieldText, count) {
+      const raw = (fieldText || '').trim();
+      if (!raw || count <= 1) return [raw];
+      const lines = raw
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (lines.length < count) {
+        return Array(count).fill(raw);
+      }
+      const chunkSize = Math.ceil(lines.length / count);
+      const chunks = [];
+      for (let i = 0; i < count; i++) {
+        const slice = lines.slice(i * chunkSize, (i + 1) * chunkSize);
+        chunks.push(slice.length > 0 ? slice.join('\n') : raw);
+      }
+      return chunks;
+    }
+
     // ==================== PDF PARSER, CROSS-PAGE MERGING & IMAGES ====================
     async function parseSinglePdfFile(file, onProgress) {
       const arrayBuffer = await file.arrayBuffer();
@@ -536,36 +1111,25 @@
         onProgress?.(`讀取第 ${p} / ${numPages} 頁`);
         const page = await pdf.getPage(p);
         const textContent = await page.getTextContent();
+        const viewport = page.getViewport({ scale: 1.0 });
 
-        const viewport = page.getViewport({ scale: 1.35 });
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
-        const ctx = canvas.getContext('2d');
-        await page.render({ canvasContext: ctx, viewport }).promise;
-        const pageDataUrl = canvas.toDataURL('image/jpeg', 0.82);
-
-        const extractedPageImages = await extractImagesFromPage(page, viewport);
+        const { images: extractedPageImages, gridLines } = await extractGraphicsAndGridFromPage(page, viewport);
 
         const items = textContent.items
           .filter((it) => it.str && it.str.trim().length > 0)
-          .map((it) => {
-            const tx = it.transform[4];
-            const ty = it.transform[5];
-            return {
-              str: it.str,
-              x: tx,
-              y: ty
-            };
-          });
+          .map((it) => ({
+            str: it.str,
+            x: it.transform[4],
+            y: it.transform[5]
+          }));
 
         pagesData.push({
           pageNum: p,
           width: viewport.width,
           height: viewport.height,
           items,
-          pageDataUrl,
-          images: extractedPageImages
+          images: extractedPageImages,
+          gridLines
         });
       }
 
@@ -582,8 +1146,12 @@
       };
     }
 
-    async function extractImagesFromPage(page, viewport) {
+    // Extract every image's exact bounding box AND vector table grid lines from PDF operator list
+    async function extractGraphicsAndGridFromPage(page, viewport) {
       const images = [];
+      const verticalLines = [];
+      const horizontalLines = [];
+
       try {
         const opList = await page.getOperatorList();
         const OPS = pdfjsLib.OPS;
@@ -595,6 +1163,11 @@
           m1[1] * m2[2] + m1[3] * m2[3],
           m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
           m1[1] * m2[4] + m1[3] * m2[5] + m1[5]
+        ];
+
+        const transformPt = (m, x, y) => [
+          m[0] * x + m[2] * y + m[4],
+          m[1] * x + m[3] * y + m[5]
         ];
 
         let ctm = [1, 0, 0, 1, 0, 0];
@@ -616,6 +1189,53 @@
           if (fn === OPS.transform && Array.isArray(args) && args.length >= 6) {
             ctm = multiplyMatrix(ctm, args);
             continue;
+          }
+
+          if (fn === OPS.constructPath && Array.isArray(args) && args.length >= 2) {
+            const subOps = args[0] || [];
+            const coords = args[1] || [];
+            let cIdx = 0;
+            let curX = 0;
+            let curY = 0;
+            for (const subOp of subOps) {
+              if (subOp === OPS.moveTo && cIdx + 1 < coords.length) {
+                curX = coords[cIdx++];
+                curY = coords[cIdx++];
+              } else if (subOp === OPS.lineTo && cIdx + 1 < coords.length) {
+                const nextX = coords[cIdx++];
+                const nextY = coords[cIdx++];
+                const [x1, y1] = transformPt(ctm, curX, curY);
+                const [x2, y2] = transformPt(ctm, nextX, nextY);
+                if (Math.abs(x1 - x2) < 2.5 && Math.abs(y1 - y2) > 25) {
+                  verticalLines.push({ x: (x1 + x2) / 2, minY: Math.min(y1, y2), maxY: Math.max(y1, y2) });
+                } else if (Math.abs(y1 - y2) < 2.5 && Math.abs(x1 - x2) > 40) {
+                  horizontalLines.push({ y: (y1 + y2) / 2, minX: Math.min(x1, x2), maxX: Math.max(x1, x2) });
+                }
+                curX = nextX;
+                curY = nextY;
+              } else if (subOp === OPS.rectangle && cIdx + 3 < coords.length) {
+                const rx = coords[cIdx++];
+                const ry = coords[cIdx++];
+                const rw = coords[cIdx++];
+                const rh = coords[cIdx++];
+                const [x1, y1] = transformPt(ctm, rx, ry);
+                const [x2, y2] = transformPt(ctm, rx + rw, ry + rh);
+                const minX = Math.min(x1, x2);
+                const maxX = Math.max(x1, x2);
+                const minY = Math.min(y1, y2);
+                const maxY = Math.max(y1, y2);
+                if (maxY - minY > 25) {
+                  verticalLines.push({ x: minX, minY, maxY }, { x: maxX, minY, maxY });
+                }
+                if (maxX - minX > 40) {
+                  horizontalLines.push({ y: minY, minX, maxX }, { y: maxY, minX, maxX });
+                }
+              } else if (subOp === OPS.curveTo) {
+                cIdx += 6;
+              } else if (subOp === OPS.curveTo2 || subOp === OPS.curveTo3) {
+                cIdx += 4;
+              }
+            }
           }
 
           if (
@@ -692,8 +1312,8 @@
                   const boxW = maxX - minX;
                   const boxH = maxY - minY;
 
-                  const pagePdfW = viewport ? viewport.viewBox[2] - viewport.viewBox[0] : 600;
-                  const pagePdfH = viewport ? viewport.viewBox[3] - viewport.viewBox[1] : 850;
+                  const pagePdfW = viewport?.viewBox ? viewport.viewBox[2] - viewport.viewBox[0] : viewport.width;
+                  const pagePdfH = viewport?.viewBox ? viewport.viewBox[3] - viewport.viewBox[1] : viewport.height;
                   if (boxW >= 18 && boxH >= 18 && boxW < pagePdfW * 0.85 && boxH < pagePdfH * 0.85) {
                     const bboxKey = `${Math.round(minX)}_${Math.round(minY)}_${Math.round(boxW)}_${Math.round(boxH)}`;
                     if (!seenBBoxes.has(bboxKey)) {
@@ -705,9 +1325,7 @@
                         minY,
                         maxY,
                         width: boxW,
-                        height: boxH,
-                        pixelWidth: imgObj.width,
-                        pixelHeight: imgObj.height
+                        height: boxH
                       });
                     }
                   }
@@ -722,22 +1340,28 @@
         if (Math.abs(b.y - a.y) > 15) return b.y - a.y;
         return a.x - b.x;
       });
-      return images;
+      return { images, gridLines: { verticalLines, horizontalLines } };
     }
 
     function buildMusclesFromPages(pagesData, fileName) {
-      const muscles = [];
-      let currentMuscle = null;
-      const colBounds = detectColumnBoundaries(pagesData);
+      const learnedSchema = detectTableSchemaAcrossPages(pagesData);
+      let activeBounds = learnedSchema.bounds;
+      let tableHasStarted = !learnedSchema.firstHeaderPage;
+
+      const rowBlocks = [];
+      let currentBlock = null;
 
       for (const page of pagesData) {
         const lines = groupItemsIntoLines(page.items);
-        const filteredLines = lines.filter((line) => !isTableHeaderLine(line.text));
+        const pageHeaderInfo = findTableHeaderOnPage(lines, page.width, page.gridLines);
+        if (pageHeaderInfo) {
+          activeBounds = pageHeaderInfo.bounds;
+        }
 
         const pageSegments = [];
-        let activeSegment = currentMuscle
+        let activeSegment = currentBlock
           ? {
-              muscle: currentMuscle,
+              block: currentBlock,
               topY: page.height,
               bottomY: 0,
               hasLines: false,
@@ -745,75 +1369,89 @@
             }
           : null;
 
-        for (const line of filteredLines) {
-          const cells = splitLineIntoColumns(line.items, colBounds);
+        const hBorders = (page.gridLines?.horizontalLines || [])
+          .filter((h) => h.maxX - h.minX > page.width * 0.45)
+          .map((h) => h.y)
+          .sort((a, b) => b - a);
+
+        let prevLineY = null;
+
+        for (const line of lines) {
+          if (isTableHeaderLine(line.text)) {
+            tableHasStarted = true;
+            prevLineY = line.y;
+            continue;
+          }
+
+          if (!tableHasStarted) {
+            continue;
+          }
+
+          const cells = splitLineIntoColumns(line.items, activeBounds);
           const col0 = cells.col0.trim();
           const restText = [cells.col1, cells.col2, cells.col3, cells.col4, cells.col5]
             .map((s) => s.trim())
             .filter(Boolean)
             .join(' ');
 
+          // Skip "不考" rows completely
           if (line.text.includes('不考') || col0 === '不考' || restText === '不考') {
             if (activeSegment && activeSegment.hasLines) {
               activeSegment.bottomY = Math.min(activeSegment.bottomY, line.y + 8);
               pageSegments.push(activeSegment);
             }
-            activeSegment = {
-              muscle: null,
+            pageSegments.push({
+              block: null,
               topY: line.y + 10,
               bottomY: line.y - 10,
               hasLines: true,
               isExcluded: true
-            };
-            pageSegments.push(activeSegment);
+            });
             activeSegment = null;
-            currentMuscle = null;
+            currentBlock = null;
+            prevLineY = line.y;
             continue;
           }
 
-          const startsNewMuscle = isMuscleNameHeader(col0, cells, currentMuscle);
+          const hasHorizontalBorderBetween =
+            prevLineY !== null &&
+            hBorders.some((hy) => hy < prevLineY - 2 && hy > line.y + 2);
 
-          if (startsNewMuscle) {
+          const startsNewBlock = shouldStartNewRowBlock(
+            col0,
+            cells,
+            currentBlock,
+            hasHorizontalBorderBetween
+          );
+
+          if (startsNewBlock) {
             if (activeSegment && activeSegment.hasLines && !activeSegment.isExcluded) {
               pageSegments.push(activeSegment);
             }
-            if (currentMuscle && !currentMuscle.isNotTested) {
-              muscles.push(currentMuscle);
-            }
 
-            const { zhName, enName } = splitChineseAndEnglishMuscleName(col0);
-
-            currentMuscle = {
-              id: `${fileName}__${muscles.length}__${enName || zhName}`,
+            currentBlock = {
               sourceFile: fileName,
-              rawNameCell: col0,
-              zhName: zhName || col0,
-              enName: sanitizeEnglishMuscleName(enName),
-              origin: cells.col1.trim(),
-              insertion: cells.col2.trim(),
-              innervation: cells.col3.trim(),
-              action: cells.col4.trim(),
-              palpation: cells.col5.trim(),
-              images: [],
+              entries: [],
               pageRefs: [page.pageNum],
-              isNotTested: false
+              images: []
             };
+            appendLineToRowBlock(currentBlock, line.y, page.pageNum, cells);
+            rowBlocks.push(currentBlock);
 
             activeSegment = {
-              muscle: currentMuscle,
+              block: currentBlock,
               topY: line.y + 14,
               bottomY: line.y - 14,
               hasLines: true,
               isExcluded: false
             };
-          } else if (currentMuscle) {
-            if (!currentMuscle.pageRefs.includes(page.pageNum)) {
-              currentMuscle.pageRefs.push(page.pageNum);
+          } else if (currentBlock) {
+            if (!currentBlock.pageRefs.includes(page.pageNum)) {
+              currentBlock.pageRefs.push(page.pageNum);
             }
-
             if (!activeSegment) {
               activeSegment = {
-                muscle: currentMuscle,
+                block: currentBlock,
                 topY: line.y + 14,
                 bottomY: line.y - 14,
                 hasLines: true,
@@ -826,20 +1464,10 @@
               }
               activeSegment.bottomY = Math.min(activeSegment.bottomY, line.y - 14);
             }
-
-            if (col0 && !isDiagramCaption(col0)) {
-              currentMuscle.rawNameCell = joinTextSmoothly(currentMuscle.rawNameCell, col0);
-              const updatedNames = splitChineseAndEnglishMuscleName(currentMuscle.rawNameCell);
-              if (updatedNames.zhName) currentMuscle.zhName = updatedNames.zhName;
-              const cleanedEn = sanitizeEnglishMuscleName(updatedNames.enName);
-              if (cleanedEn) currentMuscle.enName = cleanedEn;
-            }
-            if (cells.col1) currentMuscle.origin = joinTextSmoothly(currentMuscle.origin, cells.col1);
-            if (cells.col2) currentMuscle.insertion = joinTextSmoothly(currentMuscle.insertion, cells.col2);
-            if (cells.col3) currentMuscle.innervation = joinTextSmoothly(currentMuscle.innervation, cells.col3);
-            if (cells.col4) currentMuscle.action = joinTextSmoothly(currentMuscle.action, cells.col4);
-            if (cells.col5) currentMuscle.palpation = joinTextSmoothly(currentMuscle.palpation, cells.col5);
+            appendLineToRowBlock(currentBlock, line.y, page.pageNum, cells);
           }
+
+          prevLineY = line.y;
         }
 
         if (activeSegment && activeSegment.hasLines && !activeSegment.isExcluded) {
@@ -849,14 +1477,10 @@
         assignHorizontalRowImagesToSegments(page.images, pageSegments, page.height);
       }
 
-      if (currentMuscle && !currentMuscle.isNotTested) {
-        muscles.push(currentMuscle);
-      }
-
-      for (const m of muscles) {
-        const finalSplit = splitChineseAndEnglishMuscleName(m.rawNameCell);
-        if (finalSplit.zhName) m.zhName = finalSplit.zhName;
-        m.enName = sanitizeEnglishMuscleName(finalSplit.enName || m.enName);
+      const muscles = [];
+      for (const block of rowBlocks) {
+        const extracted = expandRowBlockIntoMuscles(block, fileName, muscles.length);
+        muscles.push(...extracted);
       }
 
       if (muscles.length === 0 && pagesData.length > 0) {
@@ -887,6 +1511,202 @@
       return muscles;
     }
 
+    function appendLineToRowBlock(block, y, pageNum, cells) {
+      block.entries.push({
+        y,
+        pageNum,
+        col0: cells.col0.trim(),
+        col1: cells.col1.trim(),
+        col2: cells.col2.trim(),
+        col3: cells.col3.trim(),
+        col4: cells.col4.trim(),
+        col5: cells.col5.trim()
+      });
+    }
+
+    function shouldStartNewRowBlock(col0, cells, currentBlock, hasHorizontalBorderBetween) {
+      if (!currentBlock) {
+        return Boolean(col0 || cells.col1 || cells.col2 || cells.col5);
+      }
+
+      const trimmed = (col0 || '').trim();
+      if (!trimmed) return false;
+
+      if (/^continued$/i.test(trimmed) || isDiagramCaption(trimmed)) {
+        return false;
+      }
+
+      const hasLatinMuscleWord = /[A-Z][a-z]{2,}/.test(trimmed);
+      const hasChineseMuscleWord = /(肌|闊筋膜張肌|髂腰肌|梨狀肌|縫匠肌|股薄肌|恥骨肌|閉孔外肌|閉孔內肌|股方肌)/.test(trimmed);
+
+      if (!hasLatinMuscleWord && !hasChineseMuscleWord) {
+        return false;
+      }
+
+      const prevCol0Lines = currentBlock.entries.map((e) => e.col0).filter(Boolean);
+      const prevCol0Combined = prevCol0Lines.join(' ');
+      const prevHasChinese = /[\u4e00-\u9fff]/.test(prevCol0Combined);
+      const prevHasEnglish = /[A-Z][a-z]{2,}/.test(prevCol0Combined);
+
+      // Bidirectional bilingual pair completion:
+      // English line followed by Chinese line (or vice-versa) belongs to the SAME muscle
+      if (prevHasEnglish && !prevHasChinese && hasChineseMuscleWord && !hasLatinMuscleWord) {
+        return false;
+      }
+      if (prevHasChinese && !prevHasEnglish && hasLatinMuscleWord && !hasChineseMuscleWord) {
+        return false;
+      }
+
+      // Wrapped short Chinese tail (e.g. "小指肌" / "屈")
+      if (trimmed.length <= 3 && !hasLatinMuscleWord) {
+        return false;
+      }
+
+      if (hasHorizontalBorderBetween && (hasLatinMuscleWord || hasChineseMuscleWord)) {
+        return true;
+      }
+
+      const hasBodyContent = Boolean(cells.col1 || cells.col2 || cells.col3 || cells.col4 || cells.col5);
+      if ((prevHasChinese || prevHasEnglish) && (hasLatinMuscleWord || (hasChineseMuscleWord && hasBodyContent))) {
+        if (!hasChineseMuscleWord && /^[a-z]/.test(trimmed)) {
+          return false;
+        }
+        return true;
+      }
+
+      return false;
+    }
+
+    function expandRowBlockIntoMuscles(block, fileName, startIndex) {
+      const entries = block.entries;
+      if (!entries || entries.length === 0) return [];
+
+      const anchors = [];
+      for (let i = 0; i < entries.length; i++) {
+        const c0 = entries[i].col0;
+        if (!c0 || /^continued$/i.test(c0) || isDiagramCaption(c0)) continue;
+
+        const hasEn = /[A-Z][a-z]{2,}/.test(c0);
+        const hasZh = /(肌|闊筋膜張肌|髂腰肌|梨狀肌|縫匠肌|股薄肌|恥骨肌|閉孔外肌|閉孔內肌|股方肌)/.test(c0);
+        if (!hasEn && !hasZh) continue;
+
+        if (anchors.length > 0) {
+          const prevAnchor = anchors[anchors.length - 1];
+          const prevHasEn = /[A-Z][a-z]{2,}/.test(prevAnchor.rawParts.join(' '));
+          const prevHasZh = /[\u4e00-\u9fff]/.test(prevAnchor.rawParts.join(' '));
+
+          if ((prevHasEn && !prevHasZh && hasZh && !hasEn) || (prevHasZh && !prevHasEn && hasEn && !hasZh)) {
+            prevAnchor.rawParts.push(c0);
+            prevAnchor.endIdx = i;
+            prevAnchor.bottomY = entries[i].y;
+            continue;
+          }
+          if (!hasZh && /^[a-z]/.test(c0)) {
+            prevAnchor.rawParts.push(c0);
+            prevAnchor.endIdx = i;
+            prevAnchor.bottomY = entries[i].y;
+            continue;
+          }
+          if (!hasEn && c0.length <= 3) {
+            prevAnchor.rawParts.push(c0);
+            prevAnchor.endIdx = i;
+            prevAnchor.bottomY = entries[i].y;
+            continue;
+          }
+        }
+
+        anchors.push({
+          startIdx: i,
+          endIdx: i,
+          topY: entries[i].y,
+          bottomY: entries[i].y,
+          pageNum: entries[i].pageNum,
+          rawParts: [c0]
+        });
+      }
+
+      if (anchors.length <= 1) {
+        const rawNameCell = entries
+          .map((e) => e.col0)
+          .filter((s) => s && !/^continued$/i.test(s) && !isDiagramCaption(s))
+          .reduce((acc, cur) => joinTextSmoothly(acc, cur), '');
+
+        const { zhName, enName } = parseBidirectionalMuscleName(rawNameCell);
+        const cleanEn = sanitizeEnglishMuscleName(enName);
+
+        return [
+          {
+            id: `${fileName}__${startIndex}__${cleanEn || zhName}`,
+            sourceFile: fileName,
+            rawNameCell,
+            zhName: zhName || rawNameCell,
+            enName: cleanEn,
+            origin: entries.map((e) => e.col1).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), ''),
+            insertion: entries.map((e) => e.col2).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), ''),
+            innervation: entries.map((e) => e.col3).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), ''),
+            action: entries.map((e) => e.col4).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), ''),
+            palpation: entries.map((e) => e.col5).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), ''),
+            images: block.images || [],
+            pageRefs: block.pageRefs || [1],
+            isNotTested: false
+          }
+        ];
+      }
+
+      // Multiple distinct muscles stacked in one merged cell -> split by vertical anchor midpoints
+      const result = [];
+      for (let aIdx = 0; aIdx < anchors.length; aIdx++) {
+        const anchor = anchors[aIdx];
+        const prevAnchor = aIdx > 0 ? anchors[aIdx - 1] : null;
+        const nextAnchor = aIdx < anchors.length - 1 ? anchors[aIdx + 1] : null;
+
+        const sliceStart = prevAnchor ? Math.floor((prevAnchor.endIdx + anchor.startIdx) / 2) + 1 : 0;
+        const sliceEnd = nextAnchor ? Math.floor((anchor.endIdx + nextAnchor.startIdx) / 2) : entries.length - 1;
+
+        const subEntries = entries.slice(Math.max(0, sliceStart), Math.min(entries.length, sliceEnd + 1));
+        const rawNameCell = anchor.rawParts.reduce((acc, cur) => joinTextSmoothly(acc, cur), '');
+        const { zhName, enName } = parseBidirectionalMuscleName(rawNameCell);
+        const cleanEn = sanitizeEnglishMuscleName(enName);
+
+        let origin = subEntries.map((e) => e.col1).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), '');
+        let insertion = subEntries.map((e) => e.col2).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), '');
+        let innervation = subEntries.map((e) => e.col3).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), '');
+        let action = subEntries.map((e) => e.col4).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), '');
+        let palpation = subEntries.map((e) => e.col5).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), '');
+
+        if (!origin) {
+          origin = entries.map((e) => e.col1).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), '');
+        }
+        if (!innervation) {
+          innervation = entries.map((e) => e.col3).filter(Boolean).reduce((a, b) => joinTextSmoothly(a, b), '');
+        }
+
+        const subImages = (block.images || []).filter((img) => {
+          const upperMid = prevAnchor ? (prevAnchor.bottomY + anchor.topY) / 2 : Infinity;
+          const lowerMid = nextAnchor ? (anchor.bottomY + nextAnchor.topY) / 2 : -Infinity;
+          return img.y <= upperMid && img.y >= lowerMid;
+        });
+
+        result.push({
+          id: `${fileName}__${startIndex + result.length}__${cleanEn || zhName}`,
+          sourceFile: fileName,
+          rawNameCell,
+          zhName: zhName || rawNameCell,
+          enName: cleanEn,
+          origin,
+          insertion,
+          innervation,
+          action,
+          palpation,
+          images: subImages.length > 0 ? subImages : block.images || [],
+          pageRefs: block.pageRefs || [1],
+          isNotTested: false
+        });
+      }
+
+      return result;
+    }
+
     function assignHorizontalRowImagesToSegments(pageImages, pageSegments, pageHeight) {
       if (!pageImages || pageImages.length === 0 || !pageSegments || pageSegments.length === 0) {
         return;
@@ -903,19 +1723,14 @@
           ? (seg.bottomY + nextSeg.topY) / 2
           : Math.min(seg.bottomY - 40, 0);
 
-        return {
-          seg,
-          upperBound,
-          lowerBound
-        };
+        return { seg, upperBound, lowerBound };
       });
 
       for (const band of bands) {
-        if (!band.seg.muscle || band.seg.isExcluded) continue;
+        if (!band.seg.block || band.seg.isExcluded) continue;
 
         const rowImages = pageImages.filter((img) => {
-          const imgCenterY = img.y;
-          const withinCenter = imgCenterY <= band.upperBound && imgCenterY >= band.lowerBound;
+          const withinCenter = img.y <= band.upperBound && img.y >= band.lowerBound;
           const overlapTop = Math.min(img.maxY, band.upperBound);
           const overlapBottom = Math.max(img.minY, band.lowerBound);
           const overlapHeight = Math.max(0, overlapTop - overlapBottom);
@@ -929,20 +1744,20 @@
         });
 
         for (const img of rowImages) {
-          const alreadyAdded = band.seg.muscle.images.some(
+          const alreadyAdded = band.seg.block.images.some(
             (existing) =>
               existing.src === img.src &&
               Math.abs((existing.x ?? 0) - img.x) < 8 &&
               Math.abs((existing.y ?? 0) - img.y) < 8
           );
           if (!alreadyAdded) {
-            band.seg.muscle.images.push(img);
+            band.seg.block.images.push(img);
           }
         }
       }
     }
 
-    function detectColumnBoundaries(pagesData) {
+    function detectTableSchemaAcrossPages(pagesData) {
       let maxW = 800;
       for (const p of pagesData) {
         if (p.width > maxW) maxW = p.width;
@@ -950,38 +1765,104 @@
 
       for (const p of pagesData) {
         const lines = groupItemsIntoLines(p.items);
-        for (const line of lines) {
-          const lower = line.text.toLowerCase();
-          if (
-            (lower.includes('origin') || lower.includes('起點')) &&
-            (lower.includes('palpation') || lower.includes('觸診') || lower.includes('action'))
-          ) {
-            const originItem = line.items.find((it) => /origin|起點/i.test(it.str));
-            const insItem = line.items.find((it) => /insertion|止點/i.test(it.str));
-            const nerveItem = line.items.find((it) => /神經|innervation|nerve/i.test(it.str));
-            const actionItem = line.items.find((it) => /action|動作/i.test(it.str));
-            const palpItem = line.items.find((it) => /palpation|觸診/i.test(it.str));
+        const headerInfo = findTableHeaderOnPage(lines, p.width, p.gridLines);
+        if (headerInfo) {
+          return {
+            bounds: headerInfo.bounds,
+            firstHeaderPage: p.pageNum,
+            firstHeaderY: headerInfo.headerY
+          };
+        }
+      }
 
-            const c1 = originItem ? originItem.x - 12 : maxW * 0.16;
-            const c2 = insItem ? insItem.x - 12 : maxW * 0.34;
-            const c3 = nerveItem ? nerveItem.x - 12 : maxW * 0.52;
-            const c4 = actionItem ? actionItem.x - 12 : maxW * 0.65;
-            const c5 = palpItem ? palpItem.x - 12 : maxW * 0.77;
-
-            if (c1 < c2 && c2 < c3 && c3 < c4) {
-              return { c1, c2, c3, c4, c5 };
-            }
-          }
+      for (const p of pagesData) {
+        const vXs = clusterVerticalGridLines(p.gridLines?.verticalLines || [], p.width);
+        if (vXs.length >= 5) {
+          return {
+            bounds: {
+              c1: vXs[0],
+              c2: vXs[1],
+              c3: vXs[2],
+              c4: vXs[3],
+              c5: vXs[4]
+            },
+            firstHeaderPage: null,
+            firstHeaderY: null
+          };
         }
       }
 
       return {
-        c1: maxW * 0.16,
-        c2: maxW * 0.34,
-        c3: maxW * 0.52,
-        c4: maxW * 0.65,
-        c5: maxW * 0.77
+        bounds: {
+          c1: maxW * 0.16,
+          c2: maxW * 0.34,
+          c3: maxW * 0.52,
+          c4: maxW * 0.65,
+          c5: maxW * 0.77
+        },
+        firstHeaderPage: null,
+        firstHeaderY: null
       };
+    }
+
+    function clusterVerticalGridLines(verticalLines, pageWidth) {
+      if (!verticalLines || verticalLines.length === 0) return [];
+      const sorted = [...verticalLines]
+        .map((v) => v.x)
+        .filter((x) => x > pageWidth * 0.08 && x < pageWidth * 0.92)
+        .sort((a, b) => a - b);
+
+      const clusters = [];
+      for (const x of sorted) {
+        const last = clusters[clusters.length - 1];
+        if (last && Math.abs(last.val - x) < 12) {
+          last.val = (last.val * last.count + x) / (last.count + 1);
+          last.count++;
+        } else {
+          clusters.push({ val: x, count: 1 });
+        }
+      }
+      return clusters.map((c) => c.val);
+    }
+
+    function findTableHeaderOnPage(lines, pageWidth, gridLines) {
+      for (const line of lines) {
+        if (!isTableHeaderLine(line.text)) continue;
+
+        const originItem = line.items.find((it) => /origin|起點/i.test(it.str));
+        const insItem = line.items.find((it) => /insertion|止點/i.test(it.str));
+        const nerveItem = line.items.find((it) => /神經|innervation|nerve/i.test(it.str));
+        const actionItem = line.items.find((it) => /action|動作/i.test(it.str));
+        const palpItem = line.items.find((it) => /palpation|觸診/i.test(it.str));
+
+        const vXs = clusterVerticalGridLines(gridLines?.verticalLines || [], pageWidth);
+        const snapToGrid = (approxX) => {
+          if (vXs.length === 0) return approxX;
+          let best = approxX;
+          let bestDiff = 22;
+          for (const gx of vXs) {
+            if (Math.abs(gx - approxX) < bestDiff) {
+              bestDiff = Math.abs(gx - approxX);
+              best = gx;
+            }
+          }
+          return best;
+        };
+
+        const c1 = snapToGrid(originItem ? originItem.x - 12 : pageWidth * 0.16);
+        const c2 = snapToGrid(insItem ? insItem.x - 12 : pageWidth * 0.34);
+        const c3 = snapToGrid(nerveItem ? nerveItem.x - 12 : pageWidth * 0.52);
+        const c4 = snapToGrid(actionItem ? actionItem.x - 12 : pageWidth * 0.65);
+        const c5 = snapToGrid(palpItem ? palpItem.x - 12 : pageWidth * 0.77);
+
+        if (c1 < c2 && c2 < c3 && c3 < c4) {
+          return {
+            bounds: { c1, c2, c3, c4, c5 },
+            headerY: line.y
+          };
+        }
+      }
+      return null;
     }
 
     function groupItemsIntoLines(items) {
@@ -1055,29 +1936,7 @@
     }
 
     function isDiagramCaption(text) {
-      return /^[\u4e00-\u9fa5]{2,5}$/.test(text.trim());
-    }
-
-    function isMuscleNameHeader(col0, cells, currentMuscle) {
-      if (!col0) return false;
-      const trimmed = col0.trim();
-      if (!trimmed) return false;
-
-      const hasCjk = /[\u4e00-\u9fff\u3400-\u4dbf]/.test(trimmed);
-      if (!hasCjk && currentMuscle) {
-        return false;
-      }
-
-      const hasChineseMuscleSuffix = /(肌|闊筋膜張肌|髂腰肌|梨狀肌|縫匠肌|股薄肌|恥骨肌|閉孔外肌|閉孔內肌|股方肌)$/.test(
-        trimmed
-      );
-      const hasEnglishMuscleName = /[A-Z][a-z]{2,}/.test(trimmed);
-      const hasBodyContent = Boolean(cells.col1 || cells.col2 || cells.col5);
-
-      if ((hasChineseMuscleSuffix || (hasCjk && hasEnglishMuscleName)) && trimmed.length >= 2) {
-        return hasBodyContent || hasChineseMuscleSuffix;
-      }
-      return false;
+      return /^[\u4e00-\u9fa5]{2,5}$/.test(text.trim()) && !text.trim().endsWith('肌');
     }
 
     function sanitizeEnglishMuscleName(rawEn) {
@@ -1095,19 +1954,32 @@
       return String(text).replace(/([A-Za-z]{2,})[-‐‑‒–]\s*([a-z]{2,})/g, '$1$2');
     }
 
-    function splitChineseAndEnglishMuscleName(raw) {
-      const cleaned = dehyphenateBrokenEnglishWords(raw.trim());
-      const match = cleaned.match(/^([\u4e00-\u9fa5·\s]+?)\s*([A-Za-z][A-Za-z\s\-\(\)]*)$/);
-      if (match) {
+    function parseBidirectionalMuscleName(raw) {
+      const cleaned = dehyphenateBrokenEnglishWords((raw || '').trim());
+      if (!cleaned) return { zhName: '', enName: '' };
+
+      // Pattern 1: Chinese first, English second (e.g., "股直肌 Rectus femoris")
+      const zhFirst = cleaned.match(/^([\u4e00-\u9fa5·\s]+?)\s*([A-Za-z][A-Za-z\s\-\(\)]*)$/);
+      if (zhFirst) {
         return {
-          zhName: match[1].trim(),
-          enName: sanitizeEnglishMuscleName(match[2])
+          zhName: zhFirst[1].trim(),
+          enName: sanitizeEnglishMuscleName(zhFirst[2])
         };
       }
+
+      // Pattern 2: English first, Chinese second (e.g., "Abductor pollicis brevis 外展拇指肌")
+      const enFirst = cleaned.match(/^([A-Za-z][A-Za-z\s\-\(\)]+?)\s*([\u4e00-\u9fa5·\s]+)$/);
+      if (enFirst) {
+        return {
+          zhName: enFirst[2].trim(),
+          enName: sanitizeEnglishMuscleName(enFirst[1])
+        };
+      }
+
       const onlyEnMatches = cleaned.match(/[A-Za-z][A-Za-z\s\-\(\)]*/g);
       const onlyZhMatches = cleaned.match(/[\u4e00-\u9fa5]+(?:\s*[\u4e00-\u9fa5]+)*/g);
       return {
-        zhName: onlyZhMatches ? onlyZhMatches.join(' ').trim() : cleaned,
+        zhName: onlyZhMatches ? onlyZhMatches.join('').trim() : cleaned,
         enName: onlyEnMatches ? sanitizeEnglishMuscleName(onlyEnMatches.join(' ')) : ''
       };
     }

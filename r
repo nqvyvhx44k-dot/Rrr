@@ -582,7 +582,6 @@
       };
     }
 
-    // Track PDF transformation matrices to extract every image's exact page bounding box (x, y, width, height)
     async function extractImagesFromPage(page, viewport) {
       const images = [];
       try {
@@ -678,7 +677,6 @@
 
                 const dataUrl = imgCanvas.toDataURL('image/jpeg', 0.88);
                 if (dataUrl && dataUrl.length > 400) {
-                  // Unit square corners [0,0], [1,0], [0,1], [1,1] transformed by CTM give PDF user-space coordinates (matching textContent item.transform[4],[5])
                   const corners = [
                     [ctm[4], ctm[5]],
                     [ctm[0] + ctm[4], ctm[1] + ctm[5]],
@@ -694,7 +692,6 @@
                   const boxW = maxX - minX;
                   const boxH = maxY - minY;
 
-                  // Filter out tiny decorative icons/lines and full-page background scans
                   const pagePdfW = viewport ? viewport.viewBox[2] - viewport.viewBox[0] : 600;
                   const pagePdfH = viewport ? viewport.viewBox[3] - viewport.viewBox[1] : 850;
                   if (boxW >= 18 && boxH >= 18 && boxW < pagePdfW * 0.85 && boxH < pagePdfH * 0.85) {
@@ -721,7 +718,6 @@
         }
       } catch (_) {}
 
-      // Sort top-to-bottom (descending PDF Y), then left-to-right (ascending PDF X)
       images.sort((a, b) => {
         if (Math.abs(b.y - a.y) > 15) return b.y - a.y;
         return a.x - b.x;
@@ -738,7 +734,6 @@
         const lines = groupItemsIntoLines(page.items);
         const filteredLines = lines.filter((line) => !isTableHeaderLine(line.text));
 
-        // Track vertical Y-spans (topY to bottomY in PDF coordinates) for every muscle segment on this page
         const pageSegments = [];
         let activeSegment = currentMuscle
           ? {
@@ -758,7 +753,6 @@
             .filter(Boolean)
             .join(' ');
 
-          // Skip "不考" rows completely and close previous segment's bottom boundary cleanly
           if (line.text.includes('不考') || col0 === '不考' || restText === '不考') {
             if (activeSegment && activeSegment.hasLines) {
               activeSegment.bottomY = Math.min(activeSegment.bottomY, line.y + 8);
@@ -813,7 +807,6 @@
               isExcluded: false
             };
           } else if (currentMuscle) {
-            // Merge cross-page / multi-line continuation into current muscle
             if (!currentMuscle.pageRefs.includes(page.pageNum)) {
               currentMuscle.pageRefs.push(page.pageNum);
             }
@@ -853,7 +846,6 @@
           pageSegments.push(activeSegment);
         }
 
-        // Assign ALL images across the entire horizontal row (anatomical diagram + all palpation photos) to matching muscle segments
         assignHorizontalRowImagesToSegments(page.images, pageSegments, page.height);
       }
 
@@ -895,13 +887,11 @@
       return muscles;
     }
 
-    // Match every image on the page to its horizontal muscle row band (covering col 0 anatomy diagram + col 5 palpation photos)
     function assignHorizontalRowImagesToSegments(pageImages, pageSegments, pageHeight) {
       if (!pageImages || pageImages.length === 0 || !pageSegments || pageSegments.length === 0) {
         return;
       }
 
-      // Compute clean non-overlapping vertical bands for each row on the page
       const bands = pageSegments.map((seg, idx) => {
         const prevSeg = idx > 0 ? pageSegments[idx - 1] : null;
         const nextSeg = idx < pageSegments.length - 1 ? pageSegments[idx + 1] : null;
@@ -923,7 +913,6 @@
       for (const band of bands) {
         if (!band.seg.muscle || band.seg.isExcluded) continue;
 
-        // Collect all images whose vertical span overlaps or sits within this muscle row's horizontal band
         const rowImages = pageImages.filter((img) => {
           const imgCenterY = img.y;
           const withinCenter = imgCenterY <= band.upperBound && imgCenterY >= band.lowerBound;
@@ -934,7 +923,6 @@
           return withinCenter || significantOverlap;
         });
 
-        // Sort images within the same horizontal row from left to right (e.g., Col 0 anatomy diagram first, Col 5 palpation photos next)
         rowImages.sort((a, b) => {
           if (Math.abs(a.x - b.x) > 12) return a.x - b.x;
           return b.y - a.y;
@@ -1104,8 +1092,6 @@
 
     function dehyphenateBrokenEnglishWords(text) {
       if (!text) return '';
-      // Join English word fragments broken across lines by soft hyphens (e.g., "Brachiora- dialis" or "Brachiora-dialis" -> "Brachioradialis")
-      // Preserves numeric/spinal root ranges like L2-L4, C5-C6, S1-S2 because digits precede/follow the hyphen
       return String(text).replace(/([A-Za-z]{2,})[-‐‑‒–]\s*([a-z]{2,})/g, '$1$2');
     }
 
@@ -1138,35 +1124,6 @@
       const bIsCjk = /^[\u4e00-\u9fa5]/.test(b);
       if (aIsCjk && bIsCjk) return a + b;
       return dehyphenateBrokenEnglishWords(`${a} ${b}`);
-    }
-
-    function splitChineseAndEnglishMuscleName(raw) {
-      const cleaned = raw.trim();
-      const match = cleaned.match(/^([\u4e00-\u9fa5·\s]+?)\s*([A-Za-z][A-Za-z\s\-\(\)]*)$/);
-      if (match) {
-        return {
-          zhName: match[1].trim(),
-          enName: sanitizeEnglishMuscleName(match[2])
-        };
-      }
-      const onlyEnMatches = cleaned.match(/[A-Za-z][A-Za-z\s\-\(\)]*/g);
-      const onlyZhMatches = cleaned.match(/[\u4e00-\u9fa5]+(?:\s*[\u4e00-\u9fa5]+)*/g);
-      return {
-        zhName: onlyZhMatches ? onlyZhMatches.join(' ').trim() : cleaned,
-        enName: onlyEnMatches ? sanitizeEnglishMuscleName(onlyEnMatches.join(' ')) : ''
-      };
-    }
-
-    function joinTextSmoothly(prev, next) {
-      if (!prev) return next.trim();
-      if (!next) return prev.trim();
-      const a = prev.trim();
-      const b = next.trim();
-      if (a.endsWith('-')) return a + b;
-      const aIsCjk = /[\u4e00-\u9fa5]$/.test(a);
-      const bIsCjk = /^[\u4e00-\u9fa5]/.test(b);
-      if (aIsCjk && bIsCjk) return a + b;
-      return `${a} ${b}`;
     }
 
     // ==================== COVER UI & SINGLE-TEACHER CHECKBOX ====================
